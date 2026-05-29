@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SwiftHaul Admin Dashboard</title>
+    <link rel="stylesheet" href="/css/admin.css">
+</head>
+<body>
+    <nav class="admin-nav">
+        <h1>SwiftHaul Admin</h1>
+        <div class="nav-links">
+            <a href="#dashboard" class="active">Dashboard</a>
+            <a href="#shipments">Shipments</a>
+            <a href="#users">Users</a>
+            <a href="#notifications">Notifications</a>
+            <a href="#roles">Roles</a>
+            <button id="logout-btn">Logout</button>
+        </div>
+    </nav>
+
+    <main class="admin-main">
+        <section id="dashboard" class="section active">
+            <h2>Dashboard</h2>
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <h3>Total Shipments</h3>
+                    <p id="total-shipments">0</p>
+                </div>
+                <div class="stat-card">
+                    <h3>In Transit</h3>
+                    <p id="in-transit">0</p>
+                </div>
+                <div class="stat-card">
+                    <h3>Delivered</h3>
+                    <p id="delivered">0</p>
+                </div>
+                <div class="stat-card">
+                    <h3>Pending</h3>
+                    <p id="pending">0</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="shipments" class="section">
+            <h2>Manage Shipments</h2>
+            <form id="shipment-form">
+                <input type="text" id="sender" placeholder="Sender" required>
+                <input type="text" id="receiver" placeholder="Receiver" required>
+                <input type="text" id="tracking-code" placeholder="Tracking Code" required>
+                <select id="status">
+                    <option value="pending">Pending</option>
+                    <option value="in-transit">In Transit</option>
+                    <option value="delivered">Delivered</option>
+                </select>
+                <button type="submit">Add Shipment</button>
+            </form>
+            <div id="shipments-list"></div>
+        </section>
+
+        <section id="users" class="section">
+            <h2>Manage Users</h2>
+            <div id="users-list"></div>
+        </section>
+
+        <section id="notifications" class="section">
+            <h2>Push Notifications</h2>
+            <form id="notification-form">
+                <input type="text" id="notif-title" placeholder="Title" required>
+                <textarea id="notif-message" placeholder="Message" required></textarea>
+                <button type="submit">Send Notification</button>
+            </form>
+        </section>
+
+        <section id="roles" class="section">
+            <h2>Role Management</h2>
+            <div id="roles-list"></div>
+        </section>
+    </main>
+
+    <script src="/js/admin.js"></script>
+</body>
+</html>
