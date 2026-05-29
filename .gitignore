@@ -1,0 +1,5 @@
+node_modules
+.pm2
+*.log
+myapp/ollama-code/node_modules
+davteam-backend-bun/node_modules
