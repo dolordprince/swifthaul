@@ -7,3 +7,6 @@ davteam-backend-bun/node_modules
 .bun/
 .npm/
 .local/
+.github_token
+.bash_history
+.prince_config.json
