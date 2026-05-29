@@ -3,3 +3,7 @@ node_modules
 *.log
 myapp/ollama-code/node_modules
 davteam-backend-bun/node_modules
+.ollama/
+.bun/
+.npm/
+.local/
