@@ -1,0 +1,210 @@
+#!/usr/bin/env node
+/**
+ * ollama-agent — works with qwen2.5-coder:1.5b
+ * Usage: node agent.js "your task here"
+ */
+
+const axios   = require("axios");
+const fs      = require("fs");
+const path    = require("path");
+const { execSync } = require("child_process");
+
+const OLLAMA_URL = "http://127.0.0.1:11434/api/chat";
+const MODEL      = "qwen2.5-coder:1.5b";
+const BASE_DIR   = process.cwd();
+
+// ─── SAFE PATH ───────────────────────────────────────────────────────────────
+
+function safePath(p) {
+  const full = path.resolve(BASE_DIR, p.replace(/^[\/\\]+/, ""));
+  if (!full.startsWith(BASE_DIR)) throw new Error("PATH_ESCAPE_BLOCKED: " + p);
+  return full;
+}
+
+// ─── EXTRACT JSON FROM MESSY MODEL OUTPUT ────────────────────────────────────
+// Small models wrap JSON in markdown, add comments, split into arrays, etc.
+// This extracts the first valid JSON object or array from any string.
+
+function extractJSON(raw) {
+  if (!raw || typeof raw !== "string") return null;
+
+  // Strip markdown code fences
+  let s = raw.replace(/```json\s*/gi, "").replace(/```\s*/g, "").trim();
+
+  // Try direct parse first
+  try { return JSON.parse(s); } catch (_) {}
+
+  // Find outermost { ... } or [ ... ]
+  for (const [open, close] of [["{", "}"], ["[", "]"]]) {
+    const start = s.indexOf(open);
+    if (start === -1) continue;
+    let depth = 0, inStr = false, escape = false;
+    for (let i = start; i < s.length; i++) {
+      const c = s[i];
+      if (escape)          { escape = false; continue; }
+      if (c === "\\")      { escape = true;  continue; }
+      if (c === '"')       { inStr = !inStr; continue; }
+      if (inStr)           continue;
+      if (c === open)      depth++;
+      if (c === close)     depth--;
+      if (depth === 0) {
+        try { return JSON.parse(s.slice(start, i + 1)); } catch (_) { break; }
+      }
+    }
+  }
+  return null;
+}
+
+// ─── NORMALIZE: handle every shape the model might return ────────────────────
+
+const VALID_ACTIONS = new Set(["write_file", "read_file", "run_cmd", "answer"]);
+
+function normalizeAction(obj) {
+  if (!obj || typeof obj !== "object") return null;
+
+  // Model returned { steps: [...] }  →  use first valid step
+  if (Array.isArray(obj.steps)) {
+    for (const step of obj.steps) {
+      if (step && VALID_ACTIONS.has(step.action)) return step;
+    }
+    // steps present but all unknown — try to salvage write_file
+    const wf = obj.steps.find(s => s && s.path && s.content);
+    if (wf) return { action: "write_file", path: wf.path, content: wf.content };
+    return null;
+  }
+
+  // Model returned a bare array
+  if (Array.isArray(obj)) {
+    return normalizeAction({ steps: obj });
+  }
+
+  // Model returned a single action object
+  if (VALID_ACTIONS.has(obj.action)) return obj;
+
+  // Model returned something with path+content but wrong action name
+  if (obj.path && obj.content) {
+    return { action: "write_file", path: obj.path, content: obj.content };
+  }
+
+  return null;
+}
+
+// ─── LLM CALL ────────────────────────────────────────────────────────────────
+
+async function ask(userPrompt) {
+  const system = `You are a coding agent. Respond with ONLY a JSON object.
+
+Pick ONE action:
+
+write_file  — create or overwrite a file
+{"action":"write_file","path":"server.js","content":"...full code..."}
+
+run_cmd     — run a shell command
+{"action":"run_cmd","command":"npm install express"}
+
+read_file   — read a file
+{"action":"read_file","path":"server.js"}
+
+answer      — plain text answer
+{"action":"answer","text":"..."}
+
+RULES:
+- Output ONLY the JSON object, nothing else
+- No markdown, no backticks, no explanation
+- write_file content must be the COMPLETE file`;
+
+  const res = await axios.post(OLLAMA_URL, {
+    model:   MODEL,
+    format:  "json",
+    stream:  false,
+    messages: [
+      { role: "system",  content: system },
+      { role: "user",    content: userPrompt }
+    ]
+  });
+
+  return res.data?.message?.content || "{}";
+}
+
+// ─── EXECUTE ─────────────────────────────────────────────────────────────────
+
+function execute(action) {
+  console.log("\n▶ ACTION:", action.action);
+
+  switch (action.action) {
+
+    case "write_file": {
+      if (!action.path)    return console.log("✗ missing path");
+      if (!action.content) return console.log("✗ missing content");
+      const fp = safePath(action.path);
+      fs.mkdirSync(path.dirname(fp), { recursive: true });
+      fs.writeFileSync(fp, action.content, "utf8");
+      console.log("✓ written:", fp);
+      break;
+    }
+
+    case "read_file": {
+      if (!action.path) return console.log("✗ missing path");
+      const fp = safePath(action.path);
+      console.log(fs.readFileSync(fp, "utf8"));
+      break;
+    }
+
+    case "run_cmd": {
+      if (!action.command) return console.log("✗ missing command");
+      console.log("$ " + action.command);
+      try {
+        const out = execSync(action.command, { encoding: "utf8", cwd: BASE_DIR });
+        if (out.trim()) console.log(out.trim());
+      } catch (e) {
+        console.log("✗ cmd error:", e.message);
+      }
+      break;
+    }
+
+    case "answer":
+      console.log(action.text || "(no text)");
+      break;
+
+    default:
+      console.log("✗ unknown action blocked");
+  }
+}
+
+// ─── MAIN ─────────────────────────────────────────────────────────────────────
+
+async function main() {
+  const input = process.argv.slice(2).join(" ").trim();
+  if (!input) {
+    console.log('Usage: node agent.js "your task"');
+    process.exit(0);
+  }
+
+  console.log("⟳ Thinking...");
+
+  let raw;
+  try {
+    raw = await ask(input);
+  } catch (e) {
+    console.error("✗ Ollama error:", e.message);
+    process.exit(1);
+  }
+
+  const parsed = extractJSON(raw);
+  if (!parsed) {
+    console.log("✗ Model returned no valid JSON. Raw output:\n", raw);
+    process.exit(1);
+  }
+
+  const action = normalizeAction(parsed);
+  if (!action) {
+    console.log("✗ Could not extract a valid action. Parsed:\n",
+      JSON.stringify(parsed, null, 2));
+    process.exit(1);
+  }
+
+  execute(action);
+}
+
+main();
+
